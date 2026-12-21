@@ -1257,7 +1257,36 @@ void BleKeyboard::loop() {
     if (!queue_empty && !key_up) mapping = type_queue_[type_index_];
     xSemaphoreGive(type_mutex_);
 
-    if (queue_empty) return;
+    
+    if (queue_empty) {
+        // Process the next macro action only after typing has finished.
+        if (action_running_ && now >= action_next_ms_) {
+            if (action_index_ >= action_queue_.size()) {
+                action_queue_.clear();
+                action_index_ = 0;
+                action_running_ = false;
+                ESP_LOGI(TAG, "Macro execution completed");
+            } else {
+                std::string step = action_queue_[action_index_++];
+
+                // Handle intentional delay without blocking the loop.
+                if (step.find("delay:") == 0) {
+                    int ms = 0;
+                    if (sscanf(step.c_str(), "delay:%i", &ms) == 1 &&
+                        ms > 0 && ms <= 10000) {
+                        action_next_ms_ = now + ms;
+                    } else {
+                        ESP_LOGW(TAG, "Invalid macro delay: %s", step.c_str());
+                        action_next_ms_ = now;
+                    }
+                } else {
+                    execute_action(step);
+                    action_next_ms_ = now + 50;
+                }
+            }
+        }
+        return;
+    }
 
     uint8_t report[8] = {0};
     uint32_t half_delay = key_delay_ms_ / 2;
