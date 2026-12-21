@@ -320,6 +320,12 @@ class BleKeyboard : public Component {
   bool type_key_up_pending_{false};
   uint32_t type_next_ms_{0};
 
+  // Non-blocking macro execution state
+  std::vector<std::string> action_queue_;
+  size_t action_index_{0};
+  bool action_running_{false};
+  uint32_t action_next_ms_{0};
+
   // Dedup guard — ESPHome API can deliver service calls twice
   uint32_t last_send_string_ms_{0};
   std::string last_send_string_;
