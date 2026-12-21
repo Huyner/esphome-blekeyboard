@@ -1660,33 +1660,49 @@ void BleKeyboard::send_hibernate() {
 
 // ── Centralized action executor ──────────────────────────────────
 
+
 void BleKeyboard::execute_action(const std::string &action) {
-    // Multi-step actions: split on '|' and execute each step
+    // Split multi-step macros and queue them for non-blocking execution.
     if (action.find('|') != std::string::npos) {
+        if (action_running_) {
+            ESP_LOGW(TAG, "A macro is already running; ignoring new macro");
+            return;
+        }
+
+        action_queue_.clear();
+        action_index_ = 0;
+
         size_t start = 0;
         while (start < action.size()) {
             size_t end = action.find('|', start);
             if (end == std::string::npos) end = action.size();
+
             std::string step = action.substr(start, end - start);
             while (!step.empty() && step.front() == ' ') step.erase(step.begin());
             while (!step.empty() && step.back() == ' ') step.pop_back();
+
             if (!step.empty()) {
-                execute_action(step);
+                action_queue_.push_back(step);
             }
+
             start = end + 1;
-            if (start < action.size() && step.find("delay:") != 0) {
-                vTaskDelay(pdMS_TO_TICKS(50));
-            }
+        }
+
+        if (!action_queue_.empty()) {
+            action_running_ = true;
+            action_next_ms_ = millis();
+            ESP_LOGI(TAG, "Started asynchronous macro (%u steps)",
+                     (unsigned) action_queue_.size());
         }
         return;
     }
-    // Delay action for multi-step macros
+
+    // Delay actions are handled by the asynchronous macro state machine.
     if (action.find("delay:") == 0) {
-        int ms = 0;
-        if (sscanf(action.c_str(), "delay:%i", &ms) == 1 && ms > 0 && ms <= 10000)
-            vTaskDelay(pdMS_TO_TICKS(ms));
+        ESP_LOGW(TAG, "Standalone delay action ignored");
         return;
     }
+
     // Parametric actions
     if (action.find("combo:") == 0) {
         int mod = 0, key = 0;
@@ -1767,7 +1783,7 @@ void BleKeyboard::execute_action(const std::string &action) {
     }
 #endif
     else if (action.find("string:") == 0) send_string(action.substr(7));
-    else send_string(action);  // Fallback: send as typed text
+    else send_string(action);
 }
 
 bool BleKeyboard::execute_macro(uint8_t index) {
