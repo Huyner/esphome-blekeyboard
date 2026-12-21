@@ -1416,8 +1416,7 @@ void BleKeyboard::send_string(const std::string &str) {
     // Dedup: ESPHome API can deliver the same service call twice within ~5ms
     uint32_t now = millis();
     if (str == last_send_string_ && (now - last_send_string_ms_) < 30) {
-        ESP_LOGD(TAG, "send_string dedup: \"%s\" (duplicate after %ums)", str.c_str(), now - last_send_string_ms_);
-        return;
+    return;
     }
     last_send_string_ = str;
     last_send_string_ms_ = now;
@@ -1446,10 +1445,6 @@ void BleKeyboard::send_string(const std::string &str) {
             ESP_LOGD(TAG, "send_string: skipped unmapped codepoint U+%04X", cp);
         }
     }
-
-    ESP_LOGD(TAG, "send_string: \"%s\" (len=%u, strokes=%u, queue=%u, layout=%s)",
-             str.c_str(), str.size(), strokes.size(), type_queue_.size(),
-             active_layout_->id);
 
     xSemaphoreTake(type_mutex_, portMAX_DELAY);
     type_queue_.insert(type_queue_.end(), strokes.begin(), strokes.end());
