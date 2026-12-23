@@ -317,6 +317,7 @@ static void apply_security_params(bool use_static_passkey) {
 
 static void begin_advertising() {
     s_adv_start_pending = true;
+    s_adv_start_issued = false;
     
     // If directed advertising is requested, target the specific bonded host
     if (s_directed_adv_pending) {
@@ -326,10 +327,7 @@ static void begin_advertising() {
         ESP_LOGI(TAG, "ADV: Directed advertising to %02X:%02X:%02X:%02X:%02X:%02X",
                  s_directed_addr[0], s_directed_addr[1], s_directed_addr[2],
                  s_directed_addr[3], s_directed_addr[4], s_directed_addr[5]);
-        esp_ble_adv_params_t dir_params = adv_params;
-        dir_params.adv_type = ADV_TYPE_DIRECT_IND_HIGH;
-        memcpy(dir_params.peer_addr, s_directed_addr, sizeof(esp_bd_addr_t));
-        dir_params.peer_addr_type = s_directed_addr_type;
+
         // Set adv data then start (directed low-duty still needs adv data on some stacks)
         s_adv_data_set = false;
         s_scan_rsp_data_set = false;
@@ -386,17 +384,24 @@ static void process_advertising_coordination() {
 
     // Start processing a queued advertising request.
     if (s_adv_coord_state == AdvCoordState::IDLE) {
+        // Do not begin another advertising cycle while a previous
+        // advertising start is still completing.
+        if (s_adv_start_pending)
+            return;
+
         if (!s_adv_request_pending.exchange(false, std::memory_order_acq_rel))
             return;
 
         s_adv_coord_state = AdvCoordState::WAIT_ADV_STOP;
-        if (s_adv_start_pending)
-            return;
         ESP_LOGI(TAG, "ADV: Preparing advertising; coordinating BLE scanner");
     }
 
     // Wait until any existing advertising has actually stopped.
     if (s_adv_coord_state == AdvCoordState::WAIT_ADV_STOP) {
+        // A previous advertising start may still be completing.
+        if (s_adv_start_pending)
+            return;
+
         if (s_adv_active && !s_adv_stop_pending) {
             esp_err_t ret = esp_ble_gap_stop_advertising();
 
@@ -445,6 +450,11 @@ static void process_advertising_coordination() {
         // The scanner is now confirmed idle. Set the keyboard's slot address.
         if (s_instance == nullptr) {
             ESP_LOGE(TAG, "ADV: Keyboard instance unavailable");
+
+            // Restore Bluetooth proxy scanning before abandoning this request.
+            tracker->set_scan_continuous(true);
+            tracker->start_scan_if_idle();
+
             s_adv_coord_state = AdvCoordState::IDLE;
             return;
         }
@@ -493,19 +503,38 @@ static void process_advertising_coordination() {
 }
 
 // ── GAP Event Handler ────────────────────────────────────────────────────────
+static std::atomic<bool> s_adv_start_issued{false};
+
+static void request_adv_start_if_ready() {
+    if (!s_adv_data_set || !s_scan_rsp_data_set)
+        return;
+
+    bool expected = false;
+    if (!s_adv_start_issued.compare_exchange_strong(expected, true))
+        return;
+
+    esp_err_t ret = esp_ble_gap_start_advertising(&adv_params);
+
+    if (ret != ESP_OK) {
+        s_adv_start_issued = false;
+        s_adv_start_pending = false;
+        ESP_LOGE(TAG, "GAP: Advertising start request failed (%d)", ret);
+    }
+}
 static void gap_event_handler_impl(esp_gap_ble_cb_event_t event, esp_ble_gap_cb_param_t *param) {
     switch (event) {
         case ESP_GAP_BLE_ADV_DATA_SET_COMPLETE_EVT:
         case ESP_GAP_BLE_ADV_DATA_RAW_SET_COMPLETE_EVT:
             s_adv_data_set = true;
-            if (s_scan_rsp_data_set) esp_ble_gap_start_advertising(&adv_params);
+            request_adv_start_if_ready();
             break;
         case ESP_GAP_BLE_SCAN_RSP_DATA_SET_COMPLETE_EVT:
         case ESP_GAP_BLE_SCAN_RSP_DATA_RAW_SET_COMPLETE_EVT:
             s_scan_rsp_data_set = true;
-            if (s_adv_data_set) esp_ble_gap_start_advertising(&adv_params);
+            request_adv_start_if_ready();
             break;
         case ESP_GAP_BLE_ADV_START_COMPLETE_EVT:
+            s_adv_start_issued = false;
             s_adv_start_pending = false;
             if (param->adv_start_cmpl.status == ESP_BT_STATUS_SUCCESS) {
                 s_adv_active = true;
