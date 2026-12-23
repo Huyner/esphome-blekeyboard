@@ -163,8 +163,6 @@ static bool s_adv_data_set = false;
 static bool s_scan_rsp_data_set = false;
 
 // Advertising start coordination
-static std::atomic<bool> s_adv_start_pending{false};
-static std::atomic<bool> s_adv_start_issued{false};
 
 static bool s_use_static_passkey = false;
 static bool s_require_mitm = false;
@@ -577,9 +575,6 @@ static void gap_event_handler_impl(esp_gap_ble_cb_event_t event, esp_ble_gap_cb_
                 s_adv_active = false;
                 ESP_LOGE(TAG, "GAP: Advertising start failed (%d)",
                          param->adv_start_cmpl.status);
-
-                // Retry advertising from the ESPHome main loop.
-                s_adv_request_pending = true;
             }
             break;
         case ESP_GAP_BLE_ADV_STOP_COMPLETE_EVT:
