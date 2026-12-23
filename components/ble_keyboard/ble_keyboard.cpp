@@ -1149,7 +1149,6 @@ void BleKeyboard::setup() {
     s_instance = this;
     type_mutex_ = xSemaphoreCreateMutex();
 
-    maybe_reset_bonds_after_security_config_change();
     load_host_slots_();
     load_macros_();
     // Apply YAML default if no setter ran (defensive), then let NVS override.
