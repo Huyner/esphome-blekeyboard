@@ -161,6 +161,11 @@ static esp_ble_adv_params_t adv_params = {
 
 static bool s_adv_data_set = false;
 static bool s_scan_rsp_data_set = false;
+
+// Advertising start coordination
+static std::atomic<bool> s_adv_start_pending{false};
+static std::atomic<bool> s_adv_start_issued{false};
+
 static bool s_use_static_passkey = false;
 static bool s_require_mitm = false;
 
