@@ -347,60 +347,53 @@ static void begin_advertising() {
         s_directed_adv_pending = false;
         s_directed_adv_active = true;
         s_directed_adv_start_ms = millis();
+
         ESP_LOGI(TAG, "ADV: Directed advertising to %02X:%02X:%02X:%02X:%02X:%02X",
                  s_directed_addr[0], s_directed_addr[1], s_directed_addr[2],
                  s_directed_addr[3], s_directed_addr[4], s_directed_addr[5]);
 
-        // Set adv data then start (directed low-duty still needs adv data on some stacks)
-        s_adv_data_set = false;
-        s_scan_rsp_data_set = false;
-        esp_err_t adv_ret = esp_ble_gap_config_adv_data_raw(
-        raw_adv_data, sizeof(raw_adv_data));
-
-        esp_err_t scan_ret = esp_ble_gap_config_scan_rsp_data_raw(
-            scan_rsp.data(), static_cast<uint16_t>(scan_rsp.size()));
-
-        if (adv_ret != ESP_OK) {
-            ESP_LOGE(TAG, "GAP: Directed adv data config failed (%d)", adv_ret);
-            s_adv_data_set = true;
-        }
-
-        if (scan_ret != ESP_OK) {
-            ESP_LOGE(TAG, "GAP: Directed scan response config failed (%d)", scan_ret);
-            s_scan_rsp_data_set = true;
-        }
-
-        if (s_adv_data_set && s_scan_rsp_data_set) {
-            request_adv_start_if_ready();
-        }
-        std::string dev_name = (s_instance != nullptr) ? s_instance->advertised_name() : "ESP32 BLE KB";
-        std::vector<uint8_t> scan_rsp;
-        scan_rsp.push_back(static_cast<uint8_t>(dev_name.length() + 1));
-        scan_rsp.push_back(0x09);
-        for (char c : dev_name) scan_rsp.push_back(static_cast<uint8_t>(c));
-        esp_err_t adv_ret = esp_ble_gap_config_adv_data_raw(
-        raw_adv_data, sizeof(raw_adv_data));
-
-        esp_err_t scan_ret = esp_ble_gap_config_scan_rsp_data_raw(
-            scan_rsp.data(), static_cast<uint16_t>(scan_rsp.size()));
-
-        if (adv_ret != ESP_OK) {
-            ESP_LOGE(TAG, "GAP: Directed adv data config failed (%d)", adv_ret);
-            s_adv_data_set = true;
-        }
-
-        if (scan_ret != ESP_OK) {
-            ESP_LOGE(TAG, "GAP: Directed scan response config failed (%d)", scan_ret);
-            s_scan_rsp_data_set = true;
-        }
-
-        if (s_adv_data_set && s_scan_rsp_data_set) {
-            request_adv_start_if_ready();
-        }
-        // Override adv_params for this cycle — the GAP completion handler will use dir_params
+        // Configure directed advertising parameters first.
         adv_params.adv_type = ADV_TYPE_DIRECT_IND_HIGH;
         memcpy(adv_params.peer_addr, s_directed_addr, sizeof(esp_bd_addr_t));
         adv_params.peer_addr_type = s_directed_addr_type;
+
+        s_adv_data_set = false;
+        s_scan_rsp_data_set = false;
+
+        // Build scan response before configuring it.
+        std::string dev_name = (s_instance != nullptr)
+                                   ? s_instance->advertised_name()
+                                   : "ESP32 BLE KB";
+
+        std::vector<uint8_t> scan_rsp;
+        scan_rsp.push_back(static_cast<uint8_t>(dev_name.length() + 1));
+        scan_rsp.push_back(0x09);
+
+        for (char c : dev_name)
+            scan_rsp.push_back(static_cast<uint8_t>(c));
+
+        // Configure advertising data.
+        esp_err_t adv_ret = esp_ble_gap_config_adv_data_raw(
+            raw_adv_data, sizeof(raw_adv_data));
+
+        // Configure scan response.
+        esp_err_t scan_ret = esp_ble_gap_config_scan_rsp_data_raw(
+            scan_rsp.data(), static_cast<uint16_t>(scan_rsp.size()));
+
+        if (adv_ret != ESP_OK) {
+            ESP_LOGE(TAG, "GAP: Directed adv data config failed (%d)", adv_ret);
+            s_adv_data_set = true;
+        }
+
+        if (scan_ret != ESP_OK) {
+            ESP_LOGE(TAG, "GAP: Directed scan response config failed (%d)", scan_ret);
+            s_scan_rsp_data_set = true;
+        }
+
+        if (s_adv_data_set && s_scan_rsp_data_set) {
+            request_adv_start_if_ready();
+        }
+
         return;
     }
 
@@ -562,23 +555,6 @@ static void process_advertising_coordination() {
 }
 
 // ── GAP Event Handler ────────────────────────────────────────────────────────
-static void request_adv_start_if_ready() {
-    if (!s_adv_data_set || !s_scan_rsp_data_set)
-        return;
-
-    bool expected = false;
-    if (!s_adv_start_issued.compare_exchange_strong(expected, true))
-        return;
-
-    esp_err_t ret = esp_ble_gap_start_advertising(&adv_params);
-
-    if (ret != ESP_OK) {
-        s_adv_start_issued = false;
-        s_adv_start_pending = false;
-        ESP_LOGE(TAG, "GAP: Advertising start request failed (%d)", ret);
-    }
-}
-
 static void gap_event_handler_impl(esp_gap_ble_cb_event_t event, esp_ble_gap_cb_param_t *param) {
     switch (event) {
         case ESP_GAP_BLE_ADV_DATA_SET_COMPLETE_EVT:
