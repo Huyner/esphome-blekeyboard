@@ -1214,17 +1214,6 @@ void BleKeyboard::loop() {
         update_rssi(pending_rssi_value_.load());
     }
 
-    if (is_connected_) {
-        s_directed_adv_active = false;
-    } else if (s_directed_adv_active) {
-        if (millis() - s_directed_adv_start_ms > 2000) {
-            s_directed_adv_active = false;
-            ESP_LOGW(TAG, "ADV: Directed advertising timeout. Falling back to undirected...");
-            esp_ble_gap_stop_advertising();
-            do_start_advertising();
-        }
-    }
-
     // Wait for ESPHome to finish initializing the Bluetooth stack.
     if (!ble_initialized_) {
         if (esp32_ble::global_ble == nullptr ||
@@ -1267,6 +1256,17 @@ void BleKeyboard::loop() {
 
         ble_initialized_ = true;
         ESP_LOGI(TAG, "HID GATT application registration requested");
+    }
+
+    if (is_connected_) {
+        s_directed_adv_active = false;
+    } else if (s_directed_adv_active) {
+        if (millis() - s_directed_adv_start_ms > 2000) {
+            s_directed_adv_active = false;
+            ESP_LOGW(TAG, "ADV: Directed advertising timeout. Falling back to undirected...");
+            esp_ble_gap_stop_advertising();
+            do_start_advertising();
+        }
     }
 
     // Non-blocking string typing: one keystroke step per loop() call, paced by timer.
