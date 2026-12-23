@@ -1225,21 +1225,6 @@ void BleKeyboard::loop() {
         }
     }
 
-    // Non-blocking string typing: one keystroke step per loop() call, paced by timer.
-    if (!is_connected_ || type_mutex_ == nullptr) return;
-
-    uint32_t now = millis();
-
-    // RSSI polling: read signal strength of connected host on configured interval.
-    if (rssi_sensor_ != nullptr && !rssi_pending_) {
-        if (now - rssi_last_poll_ms_ >= rssi_update_interval_ms_) {
-            rssi_last_poll_ms_ = now;
-            rssi_pending_ = true;
-            esp_ble_gap_read_rssi(peer_addr_);
-        }
-    }
-    if (now < type_next_ms_) return;
-
     // Wait for ESPHome to finish initializing the Bluetooth stack.
     if (!ble_initialized_) {
         if (esp32_ble::global_ble == nullptr ||
@@ -1284,6 +1269,21 @@ void BleKeyboard::loop() {
         ESP_LOGI(TAG, "HID GATT application registration requested");
     }
 
+    // Non-blocking string typing: one keystroke step per loop() call, paced by timer.
+    if (!is_connected_ || type_mutex_ == nullptr) return;
+
+    uint32_t now = millis();
+
+    // RSSI polling: read signal strength of connected host on configured interval.
+    if (rssi_sensor_ != nullptr && !rssi_pending_) {
+        if (now - rssi_last_poll_ms_ >= rssi_update_interval_ms_) {
+            rssi_last_poll_ms_ = now;
+            rssi_pending_ = true;
+            esp_ble_gap_read_rssi(peer_addr_);
+        }
+    }
+    if (now < type_next_ms_) return;
+
     // Snapshot queue state under mutex (non-blocking try-lock).
     if (xSemaphoreTake(type_mutex_, 0) != pdTRUE) return;
     bool queue_empty = type_queue_.empty();
@@ -1291,7 +1291,6 @@ void BleKeyboard::loop() {
     HidKeyMapping mapping{0, 0};
     if (!queue_empty && !key_up) mapping = type_queue_[type_index_];
     xSemaphoreGive(type_mutex_);
-
     
     if (queue_empty) {
         // Process the next macro action only after typing has finished.
