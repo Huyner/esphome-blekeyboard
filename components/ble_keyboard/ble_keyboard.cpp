@@ -1240,6 +1240,50 @@ void BleKeyboard::loop() {
     }
     if (now < type_next_ms_) return;
 
+    // Wait for ESPHome to finish initializing the Bluetooth stack.
+    if (!ble_initialized_) {
+        if (esp32_ble::global_ble == nullptr ||
+            !esp32_ble::global_ble->is_active()) {
+            return;
+        }
+
+        ESP_LOGI(TAG, "ESPHome BLE stack is active. Initializing HID...");
+
+        // Apply the existing security configuration after BLE is ready.
+        maybe_reset_bonds_after_security_config_change();
+
+        bool startup_has_pk;
+        uint32_t startup_pk;
+        bool startup_sc;
+        get_active_slot_passkey(
+            startup_has_pk, startup_pk, startup_sc
+        );
+
+        apply_security_params(startup_has_pk);
+
+        // ESPHome owns the GAP callback. We own the GATTS callback.
+        esp_err_t ret = esp_ble_gatts_register_callback(
+            gatts_event_handler
+        );
+
+        if (ret != ESP_OK) {
+            ESP_LOGE(TAG, "GATTS callback registration failed: %d", ret);
+            this->mark_failed();
+            return;
+        }
+
+        ret = esp_ble_gatts_app_register(GATTS_APP_ID);
+
+        if (ret != ESP_OK) {
+            ESP_LOGE(TAG, "GATTS application registration failed: %d", ret);
+            this->mark_failed();
+            return;
+        }
+
+        ble_initialized_ = true;
+        ESP_LOGI(TAG, "HID GATT application registration requested");
+    }
+
     // Snapshot queue state under mutex (non-blocking try-lock).
     if (xSemaphoreTake(type_mutex_, 0) != pdTRUE) return;
     bool queue_empty = type_queue_.empty();
