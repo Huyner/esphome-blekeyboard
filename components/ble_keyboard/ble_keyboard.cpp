@@ -520,24 +520,7 @@ static void request_adv_start_if_ready() {
         ESP_LOGE(TAG, "GAP: Advertising start request failed (%d)", ret);
     }
 }
-static std::atomic<bool> s_adv_start_issued{false};
 
-static void request_adv_start_if_ready() {
-    if (!s_adv_data_set || !s_scan_rsp_data_set)
-        return;
-
-    bool expected = false;
-    if (!s_adv_start_issued.compare_exchange_strong(expected, true))
-        return;
-
-    esp_err_t ret = esp_ble_gap_start_advertising(&adv_params);
-
-    if (ret != ESP_OK) {
-        s_adv_start_issued = false;
-        s_adv_start_pending = false;
-        ESP_LOGE(TAG, "GAP: Advertising start request failed (%d)", ret);
-    }
-}
 static void gap_event_handler_impl(esp_gap_ble_cb_event_t event, esp_ble_gap_cb_param_t *param) {
     switch (event) {
         case ESP_GAP_BLE_ADV_DATA_SET_COMPLETE_EVT:
