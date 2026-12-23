@@ -321,6 +321,23 @@ static void apply_security_params(bool use_static_passkey) {
     esp_ble_gap_set_security_param(ESP_BLE_SM_SET_RSP_KEY, &rsp_key, sizeof(uint8_t));
 }
 
+static void request_adv_start_if_ready() {
+    if (!s_adv_data_set || !s_scan_rsp_data_set)
+        return;
+
+    bool expected = false;
+    if (!s_adv_start_issued.compare_exchange_strong(expected, true))
+        return;
+
+    esp_err_t ret = esp_ble_gap_start_advertising(&adv_params);
+
+    if (ret != ESP_OK) {
+        s_adv_start_issued = false;
+        s_adv_start_pending = false;
+        ESP_LOGE(TAG, "GAP: Advertising start request failed (%d)", ret);
+    }
+}
+
 static void begin_advertising() {
     s_adv_start_pending = true;
     s_adv_start_issued = false;
