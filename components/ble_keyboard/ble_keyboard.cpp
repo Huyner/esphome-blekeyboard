@@ -26,7 +26,14 @@ static BleKeyboard *s_instance = nullptr;
 static std::atomic<bool> s_adv_request_pending{false};
 static bool s_adv_active = false;
 static bool s_adv_stop_pending = false;
-static bool s_adv_coord_started = false;
+
+enum class AdvCoordState : uint8_t {
+    IDLE,
+    WAIT_ADV_STOP,
+    WAIT_SCAN_IDLE
+};
+
+static AdvCoordState s_adv_coord_state = AdvCoordState::IDLE;
 
 #define GATTS_APP_ID 0x55
 
@@ -371,6 +378,115 @@ static void do_start_advertising() {
     s_adv_request_pending.store(true, std::memory_order_release);
 }
 
+static void process_advertising_coordination() {
+    auto *tracker = esp32_ble_tracker::global_esp32_ble_tracker;
+
+    // Start processing a queued advertising request.
+    if (s_adv_coord_state == AdvCoordState::IDLE) {
+        if (!s_adv_request_pending.exchange(false, std::memory_order_acq_rel))
+            return;
+
+        s_adv_coord_state = AdvCoordState::WAIT_ADV_STOP;
+        ESP_LOGI(TAG, "ADV: Preparing advertising; coordinating BLE scanner");
+    }
+
+    // Wait until any existing advertising has actually stopped.
+    if (s_adv_coord_state == AdvCoordState::WAIT_ADV_STOP) {
+        if (s_adv_active && !s_adv_stop_pending) {
+            esp_err_t ret = esp_ble_gap_stop_advertising();
+
+            if (ret == ESP_OK) {
+                s_adv_stop_pending = true;
+                return;
+            }
+
+            if (ret == ESP_ERR_INVALID_STATE) {
+                s_adv_active = false;
+            } else {
+                ESP_LOGE(TAG, "ADV: Failed to stop advertising (%d)", ret);
+                return;
+            }
+        }
+
+        if (s_adv_active || s_adv_stop_pending)
+            return;
+
+        if (tracker == nullptr)
+            return;
+
+        tracker->set_scan_continuous(false);
+        s_adv_coord_state = AdvCoordState::WAIT_SCAN_IDLE;
+
+        ESP_LOGD(TAG, "ADV: Waiting for BLE scanner to stop");
+        return;
+    }
+
+    // Wait for ESPHome's asynchronous scanner stop to complete.
+    if (s_adv_coord_state == AdvCoordState::WAIT_SCAN_IDLE) {
+        if (tracker == nullptr)
+            return;
+
+        auto scan_state = tracker->get_scanner_state();
+
+        if (scan_state == esp32_ble_tracker::ScannerState::RUNNING ||
+            scan_state == esp32_ble_tracker::ScannerState::FAILED) {
+            tracker->stop_scan();
+            return;
+        }
+
+        if (scan_state != esp32_ble_tracker::ScannerState::IDLE)
+            return;
+
+        // The scanner is now confirmed idle. Set the keyboard's slot address.
+        if (s_instance == nullptr) {
+            ESP_LOGE(TAG, "ADV: Keyboard instance unavailable");
+            s_adv_coord_state = AdvCoordState::IDLE;
+            return;
+        }
+
+        uint8_t slot = s_instance->active_host_slot();
+        const uint8_t *laddr = s_instance->get_slot_addr(slot);
+
+        if (laddr == nullptr) {
+            ESP_LOGE(TAG, "ADV: No random address available for slot %u", slot);
+            s_adv_coord_state = AdvCoordState::IDLE;
+            tracker->set_scan_continuous(true);
+            tracker->start_scan_if_idle();
+            return;
+        }
+
+        esp_err_t ret = esp_ble_gap_set_rand_addr(
+            const_cast<uint8_t *>(laddr)
+        );
+
+        if (ret != ESP_OK) {
+            ESP_LOGE(TAG, "ADV: Failed to set slot %u random address (%d)", slot, ret);
+
+            // Restore proxy scanning even if address configuration fails.
+            tracker->set_scan_continuous(true);
+            tracker->start_scan_if_idle();
+            s_adv_coord_state = AdvCoordState::IDLE;
+            return;
+        }
+
+        adv_params.own_addr_type = BLE_ADDR_TYPE_RANDOM;
+
+        ESP_LOGI(TAG,
+                 "ADV: Using slot %u addr %02X:%02X:%02X:%02X:%02X:%02X",
+                 slot, laddr[0], laddr[1], laddr[2],
+                 laddr[3], laddr[4], laddr[5]);
+
+        // Start keyboard advertising, then restore Bluetooth proxy scanning.
+        begin_advertising();
+
+        tracker->set_scan_continuous(true);
+        tracker->start_scan_if_idle();
+
+        s_adv_coord_state = AdvCoordState::IDLE;
+        ESP_LOGD(TAG, "ADV: Advertising requested; proxy scanning restored");
+    }
+}
+
 // ── GAP Event Handler ────────────────────────────────────────────────────────
 static void gap_event_handler_impl(esp_gap_ble_cb_event_t event, esp_ble_gap_cb_param_t *param) {
     switch (event) {
@@ -386,10 +502,24 @@ static void gap_event_handler_impl(esp_gap_ble_cb_event_t event, esp_ble_gap_cb_
             break;
         case ESP_GAP_BLE_ADV_START_COMPLETE_EVT:
             if (param->adv_start_cmpl.status == ESP_BT_STATUS_SUCCESS) {
+                s_adv_active = true;
                 ESP_LOGI(TAG, "GAP: Advertising started");
             } else {
-                ESP_LOGE(TAG, "GAP: Advertising start failed (%d)", param->adv_start_cmpl.status);
+                s_adv_active = false;
+                ESP_LOGE(TAG, "GAP: Advertising start failed (%d)",
+                         param->adv_start_cmpl.status);
             }
+            break;
+        case ESP_GAP_BLE_ADV_STOP_COMPLETE_EVT:
+            if (param->adv_stop_cmpl.status == ESP_BT_STATUS_SUCCESS) {
+                s_adv_active = false;
+                ESP_LOGD(TAG, "GAP: Advertising stopped");
+            } else {
+                s_adv_active = true;
+                ESP_LOGE(TAG, "GAP: Advertising stop failed (%d)",
+                         param->adv_stop_cmpl.status);
+            }
+            s_adv_stop_pending = false;
             break;
         case ESP_GAP_BLE_SEC_REQ_EVT:
             esp_ble_gap_security_rsp(param->ble_security.ble_req.bd_addr, true);
@@ -1066,7 +1196,6 @@ void BleKeyboard::switch_host(uint8_t slot) {
         esp_ble_gatts_close(s_gatts_if, conn_id_);
     } else {
         // Not connected — stop current advertising and restart
-        esp_ble_gap_stop_advertising();
         do_start_advertising();
     }
 }
@@ -1118,7 +1247,6 @@ void BleKeyboard::forget_all_hosts() {
 
     // Active slot is now empty — advertise undirected so a new host can pair.
     if (!is_connected_) {
-        esp_ble_gap_stop_advertising();
         do_start_advertising();
     }
     // If still connected, the per-slot disconnect above triggers re-advertising.
@@ -1260,13 +1388,15 @@ void BleKeyboard::loop() {
         ESP_LOGI(TAG, "HID GATT application registration requested");
     }
 
+    // Handle advertising requests from the main ESPHome loop.
+    process_advertising_coordination();
+
     if (is_connected_) {
         s_directed_adv_active = false;
     } else if (s_directed_adv_active) {
         if (millis() - s_directed_adv_start_ms > 2000) {
             s_directed_adv_active = false;
             ESP_LOGW(TAG, "ADV: Directed advertising timeout. Falling back to undirected...");
-            esp_ble_gap_stop_advertising();
             do_start_advertising();
         }
     }
