@@ -83,6 +83,12 @@ class BleKeyboard : public Component {
   void send_mouse_scroll(int8_t wheel);
   void send_gamepad_button(uint8_t button);
 
+  // ESPHome-managed GAP event callback.
+  static void gap_event_handler(
+      esp_gap_ble_cb_event_t event,
+      esp_ble_gap_cb_param_t *param
+  );
+
   void set_passkey(uint32_t passkey) {
     passkey_ = passkey;
     has_passkey_ = true;
@@ -255,6 +261,7 @@ class BleKeyboard : public Component {
   std::atomic<int8_t> pending_rssi_value_{0};
 
  protected:
+  bool ble_initialized_{false};
   bool is_connected_{false};
   uint16_t conn_id_{0};
   bool is_paired_{false};
