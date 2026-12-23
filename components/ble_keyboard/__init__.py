@@ -2,8 +2,10 @@ import esphome.codegen as cg
 import esphome.config_validation as cv
 from esphome.const import CONF_ID
 from esphome import automation
+from esphome.components import esp32_ble, esp32_ble_tracker
+from esphome.core import CORE
 
-DEPENDENCIES = ["esp32"]
+DEPENDENCIES = ["esp32", "esp32_ble_tracker"]
 AUTO_LOAD = ["sensor", "binary_sensor", "button", "text"]
 
 # Define configuration keys
@@ -118,6 +120,13 @@ CONFIG_SCHEMA = cv.All(
 async def to_code(config):
     var = cg.new_Pvariable(config[CONF_ID])
     await cg.register_component(var, config)
+
+    # Register the keyboard's GAP handler with ESPHome's BLE dispatcher.
+    tracker_config = CORE.config[esp32_ble_tracker.DOMAIN]
+    ble_parent = await cg.get_variable(
+        tracker_config[esp32_ble.CONF_BLE_ID]
+    )
+    esp32_ble.register_gap_event_handler(ble_parent, var)
 
     cg.add(var.set_device_name(config[CONF_DEVICE_NAME]))
     if CONF_ADVERTISED_NAME in config:
