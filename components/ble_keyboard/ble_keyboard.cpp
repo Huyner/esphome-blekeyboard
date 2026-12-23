@@ -3,6 +3,7 @@
  */
 #include "ble_keyboard.h"
 #include "esphome/components/esp32_ble/ble.h"
+#include "esphome/components/esp32_ble_tracker/esp32_ble_tracker.h"
 #include "esphome/core/log.h"
 #include "esphome/core/hal.h"
 #include "freertos/FreeRTOS.h"
