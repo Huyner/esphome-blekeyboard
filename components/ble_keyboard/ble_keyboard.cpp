@@ -24,8 +24,9 @@ static BleKeyboard *s_instance = nullptr;
 
 // ── BLE advertising / scanner coordination ───────────────────────────────
 static std::atomic<bool> s_adv_request_pending{false};
-static bool s_adv_active = false;
-static bool s_adv_stop_pending = false;
+static std::atomic<bool> s_adv_active{false};
+static std::atomic<bool> s_adv_start_pending{false};
+static std::atomic<bool> s_adv_stop_pending{false};
 
 enum class AdvCoordState : uint8_t {
     IDLE,
@@ -315,6 +316,8 @@ static void apply_security_params(bool use_static_passkey) {
 }
 
 static void begin_advertising() {
+    s_adv_start_pending = true;
+    
     // If directed advertising is requested, target the specific bonded host
     if (s_directed_adv_pending) {
         s_directed_adv_pending = false;
@@ -387,6 +390,8 @@ static void process_advertising_coordination() {
             return;
 
         s_adv_coord_state = AdvCoordState::WAIT_ADV_STOP;
+        if (s_adv_start_pending)
+            return;
         ESP_LOGI(TAG, "ADV: Preparing advertising; coordinating BLE scanner");
     }
 
@@ -501,6 +506,7 @@ static void gap_event_handler_impl(esp_gap_ble_cb_event_t event, esp_ble_gap_cb_
             if (s_adv_data_set) esp_ble_gap_start_advertising(&adv_params);
             break;
         case ESP_GAP_BLE_ADV_START_COMPLETE_EVT:
+            s_adv_start_pending = false;
             if (param->adv_start_cmpl.status == ESP_BT_STATUS_SUCCESS) {
                 s_adv_active = true;
                 ESP_LOGI(TAG, "GAP: Advertising started");
