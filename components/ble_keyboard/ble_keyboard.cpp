@@ -1757,21 +1757,28 @@ void BleKeyboard::send_key_combo(uint8_t modifiers, uint8_t keycode) {
     // Dedup: ESPHome API can deliver the same service call twice within ~5ms
     uint32_t now = millis();
     uint16_t key_id = ((uint16_t) modifiers << 8) | keycode;
+
     if (key_id == last_send_key_id_ && (now - last_send_key_ms_) < 30) {
         ESP_LOGD(TAG, "send_key_combo dedup: mod=0x%02X key=0x%02X (duplicate after %ums)",
-         mod, key, static_cast<unsigned int>(now - last_key_combo_ms_));
+                 modifiers, keycode,
+                 static_cast<unsigned int>(now - last_send_key_ms_));
         return;
     }
+
     last_send_key_id_ = key_id;
     last_send_key_ms_ = now;
 
     ESP_LOGD(TAG, "send_key_combo: mod=0x%02X key=0x%02X", modifiers, keycode);
+
     if (!is_connected_) return;
+
     uint8_t report[8] = {0};
     report[0] = modifiers;
     report[2] = keycode;
     send_keyboard_input_report(conn_id_, report, 8);
+
     vTaskDelay(pdMS_TO_TICKS(30));
+
     memset(report, 0, 8);
     send_keyboard_input_report(conn_id_, report, 8);
 }
