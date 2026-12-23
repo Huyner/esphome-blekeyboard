@@ -577,6 +577,9 @@ static void gap_event_handler_impl(esp_gap_ble_cb_event_t event, esp_ble_gap_cb_
                 s_adv_active = false;
                 ESP_LOGE(TAG, "GAP: Advertising start failed (%d)",
                          param->adv_start_cmpl.status);
+
+                // Retry advertising from the ESPHome main loop.
+                s_adv_request_pending = true;
             }
             break;
         case ESP_GAP_BLE_ADV_STOP_COMPLETE_EVT:
