@@ -2,6 +2,7 @@
  * BLE HID Keyboard for ESPHome — Fixed Raw Advertising & YAML Passkey logic.
  */
 #include "ble_keyboard.h"
+#include "esphome/components/esp32_ble/ble.h"
 #include "esphome/core/log.h"
 #include "esphome/core/hal.h"
 #include "freertos/FreeRTOS.h"
@@ -368,7 +369,7 @@ static void do_start_advertising() {
 }
 
 // ── GAP Event Handler ────────────────────────────────────────────────────────
-static void gap_event_handler(esp_gap_ble_cb_event_t event, esp_ble_gap_cb_param_t *param) {
+static void gap_event_handler_impl(esp_gap_ble_cb_event_t event, esp_ble_gap_cb_param_t *param) {
     switch (event) {
         case ESP_GAP_BLE_ADV_DATA_SET_COMPLETE_EVT:
         case ESP_GAP_BLE_ADV_DATA_RAW_SET_COMPLETE_EVT:
@@ -475,6 +476,12 @@ static void gap_event_handler(esp_gap_ble_cb_event_t event, esp_ble_gap_cb_param
     }
 }
 
+void BleKeyboard::gap_event_handler(
+    esp_gap_ble_cb_event_t event,
+    esp_ble_gap_cb_param_t *param
+) {
+    gap_event_handler_impl(event, param);
+}
 // ── GATT Attribute Tables (one per service — ESP-IDF requires separate tables) ─
 
 // Encrypted permission shorthands — iOS requires these on HID characteristics
@@ -1141,17 +1148,6 @@ void BleKeyboard::update_rssi(int8_t rssi) {
 void BleKeyboard::setup() {
     s_instance = this;
     type_mutex_ = xSemaphoreCreateMutex();
-    esp_err_t ret = nvs_flash_init();
-    if (ret == ESP_ERR_NVS_NO_FREE_PAGES || ret == ESP_ERR_NVS_NEW_VERSION_FOUND) {
-        nvs_flash_erase();
-        nvs_flash_init();
-    }
-
-    esp_bt_controller_config_t bt_cfg = BT_CONTROLLER_INIT_CONFIG_DEFAULT();
-    esp_bt_controller_init(&bt_cfg);
-    esp_bt_controller_enable(ESP_BT_MODE_BLE);
-    esp_bluedroid_init();
-    esp_bluedroid_enable();
 
     maybe_reset_bonds_after_security_config_change();
     load_host_slots_();
@@ -1183,11 +1179,6 @@ void BleKeyboard::setup() {
 
     bool startup_has_pk; uint32_t startup_pk; bool startup_sc;
     get_active_slot_passkey(startup_has_pk, startup_pk, startup_sc);
-    apply_security_params(startup_has_pk);
-
-    esp_ble_gap_register_callback(gap_event_handler);
-    esp_ble_gatts_register_callback(gatts_event_handler);
-    esp_ble_gatts_app_register(GATTS_APP_ID);
 
     set_connected(false, 0);
     set_paired(false);
