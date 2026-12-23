@@ -21,6 +21,13 @@ namespace ble_keyboard {
 
 static const char *TAG = "ble_keyboard";
 static BleKeyboard *s_instance = nullptr;
+
+// ── BLE advertising / scanner coordination ───────────────────────────────
+static std::atomic<bool> s_adv_request_pending{false};
+static bool s_adv_active = false;
+static bool s_adv_stop_pending = false;
+static bool s_adv_coord_started = false;
+
 #define GATTS_APP_ID 0x55
 
 // Forward declarations
@@ -300,18 +307,7 @@ static void apply_security_params(bool use_static_passkey) {
     esp_ble_gap_set_security_param(ESP_BLE_SM_SET_RSP_KEY, &rsp_key, sizeof(uint8_t));
 }
 
-static void do_start_advertising() {
-    // Set per-slot random address so each slot appears as a different BLE device.
-    // This prevents hosts bonded to other slots from auto-reconnecting.
-    if (s_instance) {
-        uint8_t slot = s_instance->active_host_slot();
-        const uint8_t *laddr = s_instance->get_slot_addr(slot);
-        esp_ble_gap_set_rand_addr(const_cast<uint8_t *>(laddr));
-        adv_params.own_addr_type = BLE_ADDR_TYPE_RANDOM;
-        ESP_LOGD(TAG, "ADV: Using slot %u addr %02X:%02X:%02X:%02X:%02X:%02X", slot,
-                 laddr[0], laddr[1], laddr[2], laddr[3], laddr[4], laddr[5]);
-    }
-
+static void begin_advertising() {
     // If directed advertising is requested, target the specific bonded host
     if (s_directed_adv_pending) {
         s_directed_adv_pending = false;
@@ -367,6 +363,12 @@ static void do_start_advertising() {
     if (s_adv_data_set && s_scan_rsp_data_set) {
         esp_ble_gap_start_advertising(&adv_params);
     }
+}
+
+static void do_start_advertising() {
+    // GATT callbacks may run in the Bluetooth task.
+    // Defer scanner and advertising coordination to BleKeyboard::loop().
+    s_adv_request_pending.store(true, std::memory_order_release);
 }
 
 // ── GAP Event Handler ────────────────────────────────────────────────────────
