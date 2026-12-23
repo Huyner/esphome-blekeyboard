@@ -26,6 +26,7 @@ static BleKeyboard *s_instance = nullptr;
 static std::atomic<bool> s_adv_request_pending{false};
 static std::atomic<bool> s_adv_active{false};
 static std::atomic<bool> s_adv_start_pending{false};
+static std::atomic<bool> s_adv_start_issued{false};
 static std::atomic<bool> s_adv_stop_pending{false};
 
 enum class AdvCoordState : uint8_t {
@@ -369,7 +370,7 @@ static void begin_advertising() {
         s_scan_rsp_data_set = true;
     }
     if (s_adv_data_set && s_scan_rsp_data_set) {
-        esp_ble_gap_start_advertising(&adv_params);
+        request_adv_start_if_ready();
     }
 }
 
@@ -503,6 +504,22 @@ static void process_advertising_coordination() {
 }
 
 // ── GAP Event Handler ────────────────────────────────────────────────────────
+static void request_adv_start_if_ready() {
+    if (!s_adv_data_set || !s_scan_rsp_data_set)
+        return;
+
+    bool expected = false;
+    if (!s_adv_start_issued.compare_exchange_strong(expected, true))
+        return;
+
+    esp_err_t ret = esp_ble_gap_start_advertising(&adv_params);
+
+    if (ret != ESP_OK) {
+        s_adv_start_issued = false;
+        s_adv_start_pending = false;
+        ESP_LOGE(TAG, "GAP: Advertising start request failed (%d)", ret);
+    }
+}
 static std::atomic<bool> s_adv_start_issued{false};
 
 static void request_adv_start_if_ready() {
