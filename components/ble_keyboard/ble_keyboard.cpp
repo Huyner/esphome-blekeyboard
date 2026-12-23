@@ -1675,7 +1675,8 @@ void BleKeyboard::send_string(const std::string &str) {
                 strokes.push_back({m.followup_modifier, m.followup_keycode, 0x00, 0x00});
             }
         } else {
-            ESP_LOGD(TAG, "send_string: skipped unmapped codepoint U+%04X", cp);
+            ESP_LOGD(TAG, "send_string: skipped unmapped codepoint U+%04X",
+         static_cast<unsigned int>(cp));
         }
     }
 
@@ -1758,7 +1759,7 @@ void BleKeyboard::send_key_combo(uint8_t modifiers, uint8_t keycode) {
     uint16_t key_id = ((uint16_t) modifiers << 8) | keycode;
     if (key_id == last_send_key_id_ && (now - last_send_key_ms_) < 30) {
         ESP_LOGD(TAG, "send_key_combo dedup: mod=0x%02X key=0x%02X (duplicate after %ums)",
-                 modifiers, keycode, now - last_send_key_ms_);
+         mod, key, static_cast<unsigned int>(now - last_key_combo_ms_));
         return;
     }
     last_send_key_id_ = key_id;
@@ -1804,7 +1805,8 @@ void BleKeyboard::send_consumer(uint16_t usage) {
     if (!is_connected_) return;
     uint32_t now = millis();
     if (usage == last_consumer_usage_ && (now - last_consumer_ms_) < 30) {
-        ESP_LOGD(TAG, "send_consumer dedup: 0x%04X (duplicate after %ums)", usage, now - last_consumer_ms_);
+        ESP_LOGD(TAG, "send_consumer dedup: 0x%04X (duplicate after %ums)",
+         usage, static_cast<unsigned int>(now - last_consumer_ms_));
         return;
     }
     last_consumer_usage_ = usage;
@@ -1873,7 +1875,8 @@ void BleKeyboard::send_mouse_click(uint8_t buttons) {
     if (!is_connected_) return;
     uint32_t now = millis();
     if (buttons == last_mouse_click_ && (now - last_mouse_click_ms_) < 30) {
-        ESP_LOGD(TAG, "send_mouse_click dedup: 0x%02X (duplicate after %ums)", buttons, now - last_mouse_click_ms_);
+        ESP_LOGD(TAG, "send_mouse_click dedup: 0x%02X (duplicate after %ums)",
+         buttons, static_cast<unsigned int>(now - last_mouse_click_ms_));
         return;
     }
     last_mouse_click_ = buttons;
