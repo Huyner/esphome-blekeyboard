@@ -6,8 +6,8 @@
 # Create the referenced secrets in your ESPHome secrets.yaml before compiling.
 
 esphome:
-  name: gift-keyboard-c3
-  friendly_name: Gift Keyboard C3
+  name: mx-keys-s
+  friendly_name: MX Keys S
 
 esp32:
   board: esp32-c3-devkitm-1
@@ -42,11 +42,11 @@ external_components:
 logger:
 
 wifi:
-  ssid: !secret gift_keyboard_wifi_ssid
-  password: !secret gift_keyboard_wifi_password
+  ssid: !secret mx_keys_s_wifi_ssid
+  password: !secret mx_keys_s_wifi_password
   ap:
-    ssid: "Gift-Keyboard-C3"
-    password: !secret gift_keyboard_fallback_ap_password
+    ssid: "MX-Keys-S-Setup"
+    password: !secret mx_keys_s_fallback_ap_password
 
 captive_portal:
 
@@ -56,17 +56,17 @@ web_server:
   port: 80
   version: 3
   auth:
-    username: !secret gift_keyboard_web_username
-    password: !secret gift_keyboard_web_password
+    username: !secret mx_keys_s_web_username
+    password: !secret mx_keys_s_web_password
 
 ota:
   - platform: esphome
-    password: !secret gift_keyboard_ota_password
+    password: !secret mx_keys_s_ota_password
 
 ble_keyboard:
-  id: gift_keyboard
-  device_name: "Gift Keyboard"
-  advertised_name: "Gift Keyboard C3"
+  id: mx_keys_s
+  device_name: "MX Keys S"
+  advertised_name: "MX Keys S"
   host_slots: 1
   keyboard_layout: us
   key_delay_ms: 80
