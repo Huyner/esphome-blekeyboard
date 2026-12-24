@@ -5,8 +5,8 @@ from esphome import automation
 from esphome.components import esp32_ble, esp32_ble_tracker
 from esphome.core import CORE
 
-DEPENDENCIES = ["esp32", "esp32_ble_tracker"]
-AUTO_LOAD = ["sensor", "binary_sensor", "button", "text"]
+DEPENDENCIES = ["esp32"]
+AUTO_LOAD = ["esp32_ble", "sensor", "binary_sensor", "button", "text"]
 
 # Define configuration keys
 CONF_DEVICE_NAME = "device_name"
@@ -122,10 +122,16 @@ async def to_code(config):
     await cg.register_component(var, config)
 
     # Register the keyboard's GAP handler with ESPHome's BLE dispatcher.
-    tracker_config = CORE.config[esp32_ble_tracker.DOMAIN]
-    ble_parent = await cg.get_variable(
-        tracker_config[esp32_ble.CONF_BLE_ID]
-    )
+    # The tracker is optional: proxy-enabled configurations coordinate scanning,
+    # while standalone keyboards use ESPHome's BLE component directly.
+    tracker_config = CORE.config.get(esp32_ble_tracker.DOMAIN)
+    if tracker_config is not None:
+        ble_id = tracker_config[esp32_ble.CONF_BLE_ID]
+        cg.add_define("USE_ESP32_BLE_TRACKER")
+    else:
+        ble_id = CORE.config[esp32_ble.DOMAIN][CONF_ID]
+
+    ble_parent = await cg.get_variable(ble_id)
     esp32_ble.register_gap_event_handler(ble_parent, var)
 
     cg.add(var.set_device_name(config[CONF_DEVICE_NAME]))
