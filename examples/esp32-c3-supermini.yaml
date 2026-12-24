@@ -1,0 +1,73 @@
+# Standalone BLE HID keyboard for an ESP32-C3 SuperMini.
+#
+# First compile/test configuration. This intentionally has no Home Assistant
+# native API, Bluetooth tracker, or Bluetooth proxy dependency.
+#
+# Create the referenced secrets in your ESPHome secrets.yaml before compiling.
+
+esphome:
+  name: gift-keyboard-c3
+  friendly_name: Gift Keyboard C3
+
+esp32:
+  board: esp32-c3-devkitm-1
+  framework:
+    type: esp-idf
+    sdkconfig_options:
+      CONFIG_BT_ENABLED: y
+      CONFIG_BT_CONTROLLER_ENABLED: y
+      CONFIG_BT_BLUEDROID_ENABLED: y
+      CONFIG_BT_NIMBLE_ENABLED: n
+      CONFIG_BT_BLE_ENABLED: y
+      CONFIG_BT_GATTS_ENABLE: y
+      CONFIG_BT_BLE_42_FEATURES_SUPPORTED: y
+      CONFIG_BT_BLE_50_FEATURES_SUPPORTED: n
+      CONFIG_BT_BLE_42_ADV_EN: y
+      CONFIG_BT_BLE_42_SCAN_EN: y
+      CONFIG_BT_BLE_SMP_ENABLE: y
+      CONFIG_BT_ACL_CONNECTIONS: "4"
+
+# The keyboard component registers its GAP handler with this ESPHome BLE
+# component. Do not add esp32_ble_tracker unless scanner coordination is needed.
+esp32_ble:
+  id: ble
+
+external_components:
+  - source:
+      type: git
+      url: https://github.com/Huyner/esphome-blekeyboard
+      ref: main
+    components: [ble_keyboard]
+
+logger:
+
+wifi:
+  ssid: !secret gift_keyboard_wifi_ssid
+  password: !secret gift_keyboard_wifi_password
+  ap:
+    ssid: "Gift-Keyboard-C3"
+    password: !secret gift_keyboard_fallback_ap_password
+
+captive_portal:
+
+# The component's browser UI is served here. Keep this on a trusted LAN;
+# HTTP authentication does not encrypt traffic.
+web_server:
+  port: 80
+  version: 3
+  auth:
+    username: !secret gift_keyboard_web_username
+    password: !secret gift_keyboard_web_password
+
+ota:
+  - platform: esphome
+    password: !secret gift_keyboard_ota_password
+
+ble_keyboard:
+  id: gift_keyboard
+  device_name: "Gift Keyboard"
+  advertised_name: "Gift Keyboard C3"
+  host_slots: 1
+  keyboard_layout: us
+  key_delay_ms: 80
+  web_control: true
