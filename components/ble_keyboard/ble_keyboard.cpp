@@ -434,9 +434,6 @@ static void do_start_advertising() {
 static void process_advertising_coordination() {
 #ifdef USE_ESP32_BLE_TRACKER
     auto *tracker = esp32_ble_tracker::global_esp32_ble_tracker;
-#else
-    // Standalone keyboards have no scanner to coordinate with.
-    auto *tracker = nullptr;
 #endif
 
     // Start processing a queued advertising request.
@@ -478,50 +475,51 @@ static void process_advertising_coordination() {
         if (s_adv_active || s_adv_stop_pending)
             return;
 
-        if (tracker == nullptr) {
-            // Standalone mode: set the active host slot address and advertise
-            // directly. No scanner stop/resume cycle is needed.
-            if (s_instance == nullptr) {
-                ESP_LOGE(TAG, "ADV: Keyboard instance unavailable");
-                s_adv_coord_state = AdvCoordState::IDLE;
-                return;
-            }
-
-            uint8_t slot = s_instance->active_host_slot();
-            const uint8_t *laddr = s_instance->get_slot_addr(slot);
-            if (laddr == nullptr) {
-                ESP_LOGE(TAG, "ADV: No random address available for slot %u", slot);
-                s_adv_coord_state = AdvCoordState::IDLE;
-                return;
-            }
-
-            esp_err_t ret = esp_ble_gap_set_rand_addr(
-                const_cast<uint8_t *>(laddr)
-            );
-            if (ret != ESP_OK) {
-                ESP_LOGE(TAG, "ADV: Failed to set slot %u random address (%d)", slot, ret);
-                s_adv_coord_state = AdvCoordState::IDLE;
-                return;
-            }
-
-            adv_params.own_addr_type = BLE_ADDR_TYPE_RANDOM;
-            ESP_LOGI(TAG,
-                     "ADV: Standalone mode using slot %u addr %02X:%02X:%02X:%02X:%02X:%02X",
-                     slot, laddr[0], laddr[1], laddr[2],
-                     laddr[3], laddr[4], laddr[5]);
-
-            begin_advertising();
-            s_adv_coord_state = AdvCoordState::IDLE;
-            return;
-        }
-
+#ifdef USE_ESP32_BLE_TRACKER
         tracker->set_scan_continuous(false);
         s_adv_coord_state = AdvCoordState::WAIT_SCAN_IDLE;
 
         ESP_LOGD(TAG, "ADV: Waiting for BLE scanner to stop");
         return;
+#else
+        // Standalone mode: set the active host slot address and advertise
+        // directly. No scanner stop/resume cycle is needed.
+        if (s_instance == nullptr) {
+            ESP_LOGE(TAG, "ADV: Keyboard instance unavailable");
+            s_adv_coord_state = AdvCoordState::IDLE;
+            return;
+        }
+
+        uint8_t slot = s_instance->active_host_slot();
+        const uint8_t *laddr = s_instance->get_slot_addr(slot);
+        if (laddr == nullptr) {
+            ESP_LOGE(TAG, "ADV: No random address available for slot %u", slot);
+            s_adv_coord_state = AdvCoordState::IDLE;
+            return;
+        }
+
+        esp_err_t ret = esp_ble_gap_set_rand_addr(
+            const_cast<uint8_t *>(laddr)
+        );
+        if (ret != ESP_OK) {
+            ESP_LOGE(TAG, "ADV: Failed to set slot %u random address (%d)", slot, ret);
+            s_adv_coord_state = AdvCoordState::IDLE;
+            return;
+        }
+
+        adv_params.own_addr_type = BLE_ADDR_TYPE_RANDOM;
+        ESP_LOGI(TAG,
+                 "ADV: Standalone mode using slot %u addr %02X:%02X:%02X:%02X:%02X:%02X",
+                 slot, laddr[0], laddr[1], laddr[2],
+                 laddr[3], laddr[4], laddr[5]);
+
+        begin_advertising();
+        s_adv_coord_state = AdvCoordState::IDLE;
+        return;
+#endif
     }
 
+#ifdef USE_ESP32_BLE_TRACKER
     // Wait for ESPHome's asynchronous scanner stop to complete.
     if (s_adv_coord_state == AdvCoordState::WAIT_SCAN_IDLE) {
         if (tracker == nullptr)
@@ -591,6 +589,7 @@ static void process_advertising_coordination() {
         s_adv_coord_state = AdvCoordState::IDLE;
         ESP_LOGD(TAG, "ADV: Advertising requested; proxy scanning restored");
     }
+#endif
 }
 
 // ── GAP Event Handler ────────────────────────────────────────────────────────
