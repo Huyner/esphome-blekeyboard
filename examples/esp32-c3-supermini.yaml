@@ -3,7 +3,11 @@
 # First compile/test configuration. This intentionally has no Home Assistant
 # native API, Bluetooth tracker, or Bluetooth proxy dependency.
 #
-# Create the referenced secrets in your ESPHome secrets.yaml before compiling.
+# Create the four referenced secrets in your ESPHome secrets.yaml before compiling.
+#
+# First boot: the device creates a password-protected setup AP. Connect to it
+# and use the captive portal to enter the recipient's Wi-Fi credentials.
+# ESPHome saves those credentials in flash; they are not compiled into this YAML.
 
 esphome:
   name: mx-keys-s
@@ -42,11 +46,11 @@ external_components:
 logger:
 
 wifi:
-  ssid: !secret mx_keys_s_wifi_ssid
-  password: !secret mx_keys_s_wifi_password
+  # No recipient Wi-Fi credentials are embedded in the firmware.
+  # The setup AP is available for first-time provisioning and recovery.
   ap:
     ssid: "MX-Keys-S-Setup"
-    password: !secret mx_keys_s_fallback_ap_password
+    password: !secret mx_keys_s_setup_ap_password
 
 captive_portal:
 
